@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Track Runner Game</title>
+  <style>
+    body {
+      margin: 0;
+      background: #111;
+      overflow: hidden;
+      font-family: Arial;
+      color: white;
+      text-align: center;
+    }
+    canvas {
+      display: block;
+      margin: auto;
+      background: #4CAF50;
+    }
+    #menu {
+      position: absolute;
+      top: 30%;
+      width: 100%;
+    }
+    button {
+      padding: 10px 20px;
+      font-size: 18px;
+      margin: 10px;
+    }
+  </style>
+</head>
+<body>
+
+<div id="menu">
+  <h1>🏃 Track Runner</h1>
+
+  <p>Select Difficulty:</p>
+  <button onclick="startGame(0.3)">Easy</button>
+  <button onclick="startGame(0.5)">Medium</button>
+  <button onclick="startGame(0.8)">Hard</button>
+
+  <h2>Shop</h2>
+  <button onclick="buyItem('hat')">Cap (20 coins)</button>
+  <button onclick="buyItem('shoes')">Fast Shoes (30 coins)</button>
+  <button onclick="buyItem('skin')">Pro Skin (50 coins)</button>
+
+  <p>Coins: <span id="coinsDisplay">0</span></p>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+canvas.width = 1000;
+canvas.height = 500;
+
+let gameStarted = false;
+let difficulty = 0.5;
+let finishX = 900;
+let gameOver = false;
+
+let startTime, endTime;
+
+// SAVE DATA
+let coins = localStorage.getItem("coins") ? parseInt(localStorage.getItem("coins")) : 0;
+let bestTime = localStorage.getItem("bestTime") || null;
+let inventory = JSON.parse(localStorage.getItem("inventory")) || {hat:false, shoes:false, skin:false};
+
+function saveGame() {
+  localStorage.setItem("coins", coins);
+  localStorage.setItem("inventory", JSON.stringify(inventory));
+}
+
+// PLAYER
+let player = { x:50, y:120, speed:0, stamina:100, leg:0 };
+
+let playerStyle = {
+  color:"cyan",
+  hat:"none",
+  shoes:"normal",
+  skin:"default"
+};
+
+// AI
+let aiRunners = [];
+
+// GHOST + REPLAY
+let ghostData = [];
+let ghostReplay = JSON.parse(localStorage.getItem("ghost")) || [];
+let replayData = [];
+let playingReplay = false;
+let replayIndex = 0;
+
+// START GAME
+function startGame(diff) {
+  difficulty = diff;
+  document.getElementById("menu").style.display = "none";
+  gameStarted = true;
+  startTime = Date.now();
+
+  player = { x:50, y:120, speed:0, stamina:100, leg:0 };
+
+  // Apply inventory
+  if (inventory.hat) playerStyle.hat = "cap";
+  if (inventory.shoes) playerStyle.shoes = "fast";
+  if (inventory.skin) playerStyle.skin = "pro";
+
+  aiRunners = [
+    {x:50,y:200,speed:0},
+    {x:50,y:280,speed:0},
+    {x:50,y:360,speed:0}
+  ];
+}
+
+// SHOP
+function buyItem(item){
+  let cost = {hat:20, shoes:30, skin:50};
+
+  if(coins >= cost[item]){
+    coins -= cost[item];
+    inventory[item] = true;
+    saveGame();
+    alert(item + " unlocked!");
+    updateCoins();
+  } else {
+    alert("Not enough coins!");
+  }
+}
+
+// INPUT
+let lastKey = null;
+
+document.addEventListener("keydown", (e)=>{
+  if(!gameStarted || gameOver) return;
+
+  if(e.key === "a" || e.key === "l"){
+    if(lastKey !== e.key){
+      player.speed += 2;
+      player.stamina -= 2;
+      lastKey = e.key;
+    }
+  }
+
+  if(e.key === " " && player.stamina > 10){
+    player.speed += 5;
+    player.stamina -= 10;
+  }
+
+  if(e.key === "r" && gameOver) location.reload();
+});
+
+document.addEventListener("touchstart", ()=>{
+  player.speed += 2;
+});
+
+// UPDATE
+function update(){
+  if(!gameStarted || gameOver) return;
+
+  player.speed *= 0.93;
+  player.x += player.speed;
+
+  player.stamina += 0.2;
+  if(player.stamina > 100) player.stamina = 100;
+
+  player.leg += 0.3;
+
+  aiRunners.forEach(ai=>{
+    ai.speed += Math.random()*difficulty;
+    ai.speed *= 0.94;
+    ai.x += ai.speed;
+  });
+
+  ghostData.push(player.x);
+  replayData.push(player.x);
+
+  if(player.x >= finishX) endGame(true);
+  aiRunners.forEach(ai=>{
+    if(ai.x >= finishX) endGame(false);
+  });
+}
+
+// END GAME
+function endGame(win){
+  gameOver = true;
+  endTime = ((Date.now()-startTime)/1000).toFixed(2);
+
+  if(win){
+    coins += 10;
+
+    let time = parseFloat(endTime);
+    if(!bestTime || time < bestTime){
+      bestTime = time;
+      localStorage.setItem("bestTime", bestTime);
+    }
+
+    localStorage.setItem("ghost", JSON.stringify(ghostData));
+    saveGame();
+  }
+
+  setTimeout(()=>{
+    playingReplay = true;
+    replayIndex = 0;
+  },2000);
+}
+
+// DRAW TRACK
+function drawTrack(){
+  ctx.fillStyle="#2e7d32";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  ctx.fillStyle="#b33";
+  ctx.fillRect(0,100,canvas.width,320);
+
+  ctx.strokeStyle="white";
+  for(let y=100;y<=420;y+=80){
+    ctx.beginPath();
+    ctx.moveTo(0,y);
+    ctx.lineTo(canvas.width,y);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle="white";
+  ctx.fillRect(finishX,100,10,320);
+}
+
+// DRAW RUNNER
+function drawRunner(x,y,style,leg){
+  ctx.fillStyle = style.skin==="pro" ? "gold" : style.color;
+  ctx.fillRect(x,y,20,40);
+
+  ctx.beginPath();
+  ctx.arc(x+10,y-10,8,0,Math.PI*2);
+  ctx.fill();
+
+  if(style.hat==="cap"){
+    ctx.fillStyle="black";
+    ctx.fillRect(x+2,y-18,16,5);
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(x+10,y+40);
+  ctx.lineTo(x+10+Math.sin(leg)*10,y+60);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(x+10,y+40);
+  ctx.lineTo(x+10-Math.sin(leg)*10,y+60);
+  ctx.stroke();
+}
+
+// UI
+function drawUI(){
+  ctx.fillStyle="white";
+
+  if(!gameOver){
+    let time=((Date.now()-startTime)/1000).toFixed(2);
+    ctx.fillText("Time: "+time,20,30);
+    ctx.fillText("Best: "+(bestTime||"--"),20,60);
+
+    ctx.fillRect(100,50,player.stamina*2,10);
+  } else {
+    ctx.font="40px Arial";
+    ctx.fillText("FINISH!",400,200);
+
+    ctx.font="20px Arial";
+    ctx.fillText("Time: "+endTime,420,250);
+    ctx.fillText("Press R to Restart",380,300);
+  }
+}
+
+function updateCoins(){
+  document.getElementById("coinsDisplay").innerText = coins;
+}
+
+updateCoins();
+
+// GAME LOOP
+function gameLoop(){
+  if(playingReplay){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawTrack();
+
+    let x = replayData[replayIndex] || 50;
+    drawRunner(x,120,playerStyle,player.leg);
+
+    replayIndex++;
+    if(replayIndex >= replayData.length){
+      playingReplay = false;
+    }
+
+    return requestAnimationFrame(gameLoop);
+  }
+
+  update();
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  if(gameStarted){
+    drawTrack();
+
+    drawRunner(player.x,player.y,playerStyle,player.leg);
+
+    aiRunners.forEach(ai=>{
+      drawRunner(ai.x,ai.y,{color:"red"},player.leg);
+    });
+
+    drawUI();
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+
+</body>
+</html>
